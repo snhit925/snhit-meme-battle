@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Meme Battle</title>
+
+<style>
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+font-family:Arial,sans-serif;
+}
+
+body{
+background:#111;
+color:white;
+padding:20px;
+}
+
+.hidden{
+display:none;
+}
+
+.page{
+max-width:500px;
+margin:auto;
+}
+
+input,button{
+width:100%;
+padding:12px;
+margin:8px 0;
+border:none;
+border-radius:8px;
+}
+
+button{
+cursor:pointer;
+}
+
+#memeCanvas{
+position:relative;
+width:100%;
+margin-top:20px;
+}
+
+#memeCanvas img{
+width:100%;
+border-radius:10px;
+}
+
+.textLayer{
+position:absolute;
+padding:6px;
+background:rgba(255,255,255,.7);
+color:black;
+border-radius:5px;
+min-width:50px;
+cursor:move;
+}
+</style>
+</head>
+<body>
+
+<!-- START PAGE -->
+<div id="startPage" class="page">
+<h2>Meme Battle</h2>
+
+<input id="battleName" placeholder="Enter name">
+<input id="battlePfp" placeholder="Profile pic URL">
+
+<button onclick="saveProfile()">Save Profile</button>
+<button onclick="createLobby()">Create Lobby</button>
+
+<input id="joinCode" placeholder="Lobby code">
+<button onclick="joinLobby()">Join Lobby</button>
+</div>
+
+<!-- LOBBY -->
+<div id="lobbyPage" class="page hidden">
+<h2>Lobby</h2>
+<p>Code: <span id="lobbyCodeText"></span></p>
+<p>Players: <span id="playerCount">0/15</span></p>
+
+<div id="playersList"></div>
+
+<button onclick="startGame()">Start Game</button>
+</div>
+
+<!-- GAME -->
+<div id="gamePage" class="page hidden">
+<h2>Meme Round</h2>
+
+<p>Round: <span id="roundNum">1</span>/5</p>
+<p>Time: <span id="timer">15</span>s</p>
+
+<div id="memeCanvas">
+<img id="memeImage">
+</div>
+
+<button onclick="addText()">✏ Add Text</button>
+<button onclick="submitMeme()">Submit Meme</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+getDatabase,
+ref,
+set,
+get,
+update,
+onValue
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+/* Firebase Config */
+const firebaseConfig = {
+apiKey:"",
+authDomain:"",
+databaseURL:"",
+projectId:"",
+storageBucket:"",
+messagingSenderId:"",
+appId:""
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+let currentLobby=null;
+let currentRound=1;
+
+const memes=[
+"https://i.imgflip.com/1bij.jpg",
+"https://i.imgflip.com/26am.jpg",
+"https://i.imgflip.com/30b1gx.jpg"
+];
+
+function showPage(id){
+document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));
+document.getElementById(id).classList.remove("hidden");
+}
+
+window.saveProfile=()=>{
+localStorage.setItem("battleName",battleName.value);
+localStorage.setItem("battlePfp",battlePfp.value);
+alert("Saved");
+};
+
+function generateCode(){
+return Math.random().toString(36).substring(2,8).toUpperCase();
+}
+
+window.createLobby=async()=>{
+const code=generateCode();
+currentLobby=code;
+
+await set(ref(db,"memeBattles/"+code),{
+status:"waiting",
+players:{
+player1:{
+name:localStorage.getItem("battleName"),
+pfp:localStorage.getItem("battlePfp"),
+score:0
+}
+}
+});
+
+listenLobby();
+showPage("lobbyPage");
+};
+
+window.joinLobby=async()=>{
+const code=joinCode.value;
+currentLobby=code;
+
+const snap=await get(ref(db,"memeBattles/"+code));
+
+if(!snap.exists()){
+alert("Lobby not found");
+return;
+}
+
+listenLobby();
+showPage("lobbyPage");
+};
+
+function listenLobby(){
+lobbyCodeText.innerText=currentLobby;
+
+onValue(ref(db,"memeBattles/"+currentLobby),(snap)=>{
+const data=snap.val();
+const players=data.players || {};
+
+playerCount.innerText=
+Object.keys(players).length+"/15";
+
+playersList.innerHTML="";
+
+Object.values(players).forEach(p=>{
+playersList.innerHTML+=`<p>${p.name}</p>`;
+});
+
+if(data.status==="started"){
+startRound();
+}
+});
+}
+
+window.startGame=async()=>{
+await update(ref(db,"memeBattles/"+currentLobby),{
+status:"started"
+});
+};
+
+function startRound(){
+showPage("gamePage");
+
+roundNum.innerText=currentRound;
+
+const randomMeme=
+memes[Math.floor(Math.random()*memes.length)];
+
+memeImage.src=randomMeme;
+
+let time=15;
+timer.innerText=time;
+
+const interval=setInterval(()=>{
+time--;
+timer.innerText=time;
+
+if(time<=0){
+clearInterval(interval);
+submitMeme();
+}
+},1000);
+}
+
+window.addText=()=>{
+const text=document.createElement("div");
+text.className="textLayer";
+text.contentEditable=true;
+text.innerText="Type here";
+
+text.style.left="50px";
+text.style.top="50px";
+
+memeCanvas.appendChild(text);
+
+drag(text);
+};
+
+function drag(el){
+let active=false;
+
+el.onmousedown=()=>active=true;
+document.onmouseup=()=>active=false;
+
+document.onmousemove=(e)=>{
+if(!active) return;
+
+el.style.left=e.pageX-50+"px";
+el.style.top=e.pageY-50+"px";
+};
+}
+
+window.submitMeme=()=>{
+alert("Submitted");
+
+currentRound++;
+
+if(currentRound<=5){
+startRound();
+}else{
+alert("Game Finished");
+showPage("lobbyPage");
+}
+};
+</script>
+
+</body>
+</html>
